@@ -1,2 +1,2 @@
-# atcoder-NoviSteps-grade-display
+# atcoder-novisteps-grade-display
 AtCoderの問題のページにAtCoder Novistepsのグレードを表示するユーザースクリプトです。
