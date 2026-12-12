@@ -253,16 +253,16 @@
 .${CLASS}-face{display:block;box-sizing:border-box;width:40px;padding:4px;border-radius:6px;font-size:14px;line-height:20px;text-align:center;font-weight:400;letter-spacing:normal}
 @media(max-width:479px){.${CLASS}-face{width:32px}}
 .${CLASS}-compact .${CLASS}-face{width:28px;padding:1px;line-height:20px}
-/* Table badges must not increase the original table line box. */
-.${CLASS}-task-slot{position:relative;display:inline-block;vertical-align:baseline;width:0;height:0;line-height:0;font-size:0;white-space:nowrap;margin:0;padding:0;overflow:visible}
-.${CLASS}-task-slot>.${WRAP}{position:absolute;left:4px;top:var(--novisteps-text-center,-7px);transform:translateY(-50%);margin:0;gap:2px;white-space:nowrap}
+/* Use normal flow unless the measured empty space can safely hold a badge. */
+.${CLASS}-task-slot{display:inline-block;position:relative;vertical-align:middle;white-space:nowrap;margin:0;padding:0;overflow:visible;line-height:0;font-size:0}
+.${CLASS}-task-slot>.${WRAP}{position:static;display:inline-flex;vertical-align:middle;margin:0 5px 0 4px;gap:2px;white-space:nowrap}
+.${CLASS}-task-slot[data-layout="probe"],.${CLASS}-task-slot[data-layout="overlay"]{vertical-align:baseline;width:0;height:0}
+.${CLASS}-task-slot:is([data-layout="probe"],[data-layout="overlay"])>.${WRAP}{position:absolute;left:4px;top:var(--novisteps-text-center,-7px);transform:translateY(-50%);margin:0}
+.${CLASS}-task-slot[data-layout="probe"]>.${WRAP}{visibility:hidden}
 .${CLASS}-task-slot .${CLASS}-face{width:27px;padding:0 1px;line-height:16px;font-size:12px;border-radius:4px}
 .${CLASS}-task-slot .${CLASS},.${CLASS}-task-slot button.${CLASS}.${CLASS}-trigger{border-width:1px;border-radius:5px;min-width:0}
 .${CLASS}-task-slot .${CLASS}-flask{width:11px;height:11px}
 .${CLASS}-task-slot .${CLASS}-relative{top:-4px;right:-4px;font-size:8px;padding:1px 2px}
-/* If the title fills the cell, reserve only the horizontal space necessary.
-   Keep the badge out of the vertical line box even in that fallback. */
-.${CLASS}-task-slot[data-reserved="true"]{width:var(--novisteps-task-space,0px)}
 .${CLASS}-large .${CLASS}-face{width:38px;padding:2px;line-height:24px;font-size:17px}
 .${CLASS}-heading{margin-left:.12em;margin-right:.18em}
 .${CLASS}-heading .${CLASS}-face{width:38px;padding:2px;line-height:24px;font-size:17px}
@@ -1083,74 +1083,118 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
       heading.insertBefore(element, firstControl);
     } else heading.append(element);
   }
-  // Measure the available space without any badge contribution. On wide task
-  // tables this keeps every original row/column dimension exactly unchanged.
+  // A zero-width inline box can wrap onto the next line independently of
+  // its link. Never move a badge vertically back onto text in that case.
+  // Reserve real space in normal flow whenever the overlay is unsafe.
   let taskLayoutFrame = 0;
   let taskTableObserver = null;
   const observedTaskTables = new WeakSet();
+  const tableBadgeTargets = new WeakMap();
+  const tableBadgeSlots = new WeakMap();
+  const SLOT = `${CLASS}-task-slot`;
+  function lastTaskTextRect(target) {
+    const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+    let last = null;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.textContent.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      for (const rect of range.getClientRects()) {
+        if (rect.width > 0 && rect.height > 0) last = rect;
+      }
+    }
+    return last;
+  }
+  function overlayPosition(slot) {
+    const target = tableBadgeTargets.get(slot);
+    const cell = slot.closest('td,th');
+    const badge = slot.firstElementChild;
+    if (!target || !cell || !badge || !slot.getClientRects().length) return null;
+    const text = lastTaskTextRect(target);
+    const point = slot.getBoundingClientRect();
+    if (!text || getComputedStyle(target).display !== 'inline' ||
+        point.top < text.top - 1 || point.top > text.bottom + 1 ||
+        point.left < text.right - .5) return null;
+    const cellRect = cell.getBoundingClientRect();
+    const style = getComputedStyle(cell);
+    const width = badge.getBoundingClientRect().width;
+    const height = badge.getBoundingClientRect().height;
+    const right = point.left + 4 + width + (badge.querySelector(`.${CLASS}-relative`) ? 5 : 0);
+    const center = text.top + text.height / 2;
+    if (!width || right > cellRect.right - parseFloat(style.paddingRight || 0) - parseFloat(style.borderRightWidth || 0) + .5 ||
+        center - height / 2 < cellRect.top || center + height / 2 > cellRect.bottom) return null;
+    // Another extension may place text, icons or controls after the link.
+    // Do not overlay any of that content, even if the cell itself is wide.
+    const range = document.createRange();
+    range.setStartAfter(slot);
+    range.setEnd(cell, cell.childNodes.length);
+    for (const r of range.getClientRects()) {
+      if (r.width > 0 && r.height > 0 && r.left < right && r.right > point.left + 3 &&
+          r.top < center + height / 2 && r.bottom > center - height / 2) return null;
+    }
+    return center - point.top;
+  }
   function layoutTaskBadges() {
     taskLayoutFrame = 0;
-    const slots = [...document.querySelectorAll(`.${CLASS}-task-slot`)];
-    // Reset all widths before taking measurements; avoid order-dependent sizing.
-    for (const slot of slots) slot.removeAttribute('data-reserved');
-    const measures = slots.map(slot => {
-      const cell = slot.closest('td,th');
-      const badge = slot.firstElementChild;
-      if (!cell || !badge || !slot.getClientRects().length) return null;
-      const rect = slot.getBoundingClientRect();
-      const cellRect = cell.getBoundingClientRect();
-      const style = getComputedStyle(cell);
-      const available = cellRect.right - parseFloat(style.paddingRight || 0) - rect.left;
-      const needed = Math.ceil(badge.getBoundingClientRect().width + 4 + (badge.querySelector(`.${CLASS}-relative`) ? 5 : 0));
-      return {slot, available, needed};
-    });
-    for (const m of measures) {
-      if (!m) continue;
-      m.slot.style.setProperty('--novisteps-task-space', `${m.needed}px`);
-      if (m.available + 0.5 < m.needed) m.slot.dataset.reserved = 'true';
-    }
-    // Read again after width reservations: a long title may have reflowed.
-    // Center on its last visible text line, not a fixed baseline offset.
-    const centers = slots.map(slot => {
-      const target = slot.previousElementSibling;
-      if (!target || !slot.getClientRects().length) return null;
-      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
-      let last = null;
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-        if (!node.textContent.trim()) continue;
-        const range = document.createRange();
-        range.selectNodeContents(node);
-        for (const rect of range.getClientRects()) {
-          if (rect.width > 0 && rect.height > 0) last = rect;
-        }
+    const slots = [...document.querySelectorAll(`.${SLOT}`)].filter(slot => {
+      const target = tableBadgeTargets.get(slot);
+      if (!target?.isConnected || target.parentNode !== slot.parentNode) {
+        slot.remove(); return false;
       }
-      const rect = last ?? target.getBoundingClientRect();
-      return rect.top + rect.height / 2 - slot.getBoundingClientRect().top;
+      if (target.nextSibling !== slot) target.after(slot);
+      return true;
     });
-    for (let i = 0; i < slots.length; i++) {
-      if (centers[i] !== null) slots[i].style.setProperty('--novisteps-text-center', `${centers[i]}px`);
+    // Measure with no badge width first, then move unsafe slots into flow.
+    // Flow fallbacks can reflow other cells, so verify the remaining overlays.
+    for (const slot of slots) slot.dataset.layout = 'probe';
+    let remaining = slots;
+    for (let pass = 0; pass < 4 && remaining.length; pass++) {
+      const positions = remaining.map(slot => ({slot, center:overlayPosition(slot)}));
+      const unsafe = positions.filter(p => p.center === null);
+      for (const p of unsafe) p.slot.dataset.layout = 'flow';
+      remaining = positions.filter(p => p.center !== null).map(p => p.slot);
+      if (!unsafe.length) {
+        for (const p of positions) {
+          p.slot.style.setProperty('--novisteps-text-center', `${p.center}px`);
+          p.slot.dataset.layout = 'overlay';
+        }
+        return;
+      }
     }
+    // Prefer a normal line break over overlapping the problem title.
+    for (const slot of remaining) slot.dataset.layout = 'flow';
   }
   function scheduleTaskLayout() {
     if (!taskLayoutFrame) taskLayoutFrame = requestAnimationFrame(layoutTaskBadges);
   }
+  const tableContentObserver = new MutationObserver(records => {
+    if (records.some(r => {
+      const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      if (!el || el.closest(`.${SLOT},.${WRAP}`)) return false;
+      if (r.type !== 'childList') return true;
+      return [...r.addedNodes,...r.removedNodes].some(n => n.nodeType !== 1 ||
+        !n.matches(`.${SLOT},.${WRAP}`));
+    })) scheduleTaskLayout();
+  });
   function mountTaskBadge(target, element) {
     const slot = document.createElement('span');
-    slot.className = `${CLASS}-task-slot`;
+    slot.className = SLOT;
+    slot.dataset.layout = 'flow';
+    tableBadgeTargets.set(slot,target);
+    tableBadgeSlots.set(target,slot);
     slot.append(element); target.after(slot);
     const table = target.closest('table');
     if (table && !observedTaskTables.has(table)) {
       observedTaskTables.add(table);
-      // Watch the table's available parent width, not the table's own height,
-      // to avoid a resize feedback loop when narrow cells reserve space.
+      tableContentObserver.observe(table,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['class','style','hidden']});
       if (typeof ResizeObserver !== 'undefined') {
         taskTableObserver ??= new ResizeObserver(scheduleTaskLayout);
-        taskTableObserver.observe(table.parentElement ?? table);
+        taskTableObserver.observe(table);
+        if(table.parentElement) taskTableObserver.observe(table.parentElement);
       }
     }
     scheduleTaskLayout();
   }
-  // Submission tables, score tables and task lists use the same alignment.
   if (page && page !== 'problem') {
     window.addEventListener('resize', scheduleTaskLayout);
     document.fonts?.ready.then(scheduleTaskLayout);
@@ -1163,8 +1207,13 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
     function insert(target, id, { inside = false, compact = true, headingLink = null, unresolved = false } = {}) {
       if (!target) return;
       if (target.dataset.novistepsGradeAttached === 'true') {
-        if (target.nextElementSibling?.classList.contains(`${CLASS}-task-slot`)) scheduleTaskLayout();
-        return;
+        const tableLink = !inside && !headingLink && !target.matches('h2,h3,h4,.h2,.h3,.h4') && page !== 'problem' && target.closest('td,th') && target.closest('table');
+        if (!tableLink) return;
+        const slot = tableBadgeSlots.get(target);
+        if (slot?.isConnected && slot.parentNode === target.parentNode) { scheduleTaskLayout(); return; }
+        slot?.remove();
+        // A dynamically replaced link may have copied our old dataset flag.
+        delete target.dataset.novistepsGradeAttached;
       }
       const info = unresolved ? {grade:'PENDING',provisional:false,unlisted:true,unresolved:true} : gradeFor(data, id);
       if (!info) return;
