@@ -253,9 +253,9 @@
 .${CLASS}-face{display:block;box-sizing:border-box;width:40px;padding:4px;border-radius:6px;font-size:14px;line-height:20px;text-align:center;font-weight:400;letter-spacing:normal}
 @media(max-width:479px){.${CLASS}-face{width:32px}}
 .${CLASS}-compact .${CLASS}-face{width:28px;padding:1px;line-height:20px}
-/* Task-list badges must not increase the original table line box. */
+/* Table badges must not increase the original table line box. */
 .${CLASS}-task-slot{position:relative;display:inline-block;vertical-align:baseline;width:0;height:0;line-height:0;font-size:0;white-space:nowrap;margin:0;padding:0;overflow:visible}
-.${CLASS}-task-slot>.${WRAP}{position:absolute;left:4px;top:-7px;transform:translateY(-50%);margin:0;gap:2px;white-space:nowrap}
+.${CLASS}-task-slot>.${WRAP}{position:absolute;left:4px;top:var(--novisteps-text-center,-7px);transform:translateY(-50%);margin:0;gap:2px;white-space:nowrap}
 .${CLASS}-task-slot .${CLASS}-face{width:27px;padding:0 1px;line-height:16px;font-size:12px;border-radius:4px}
 .${CLASS}-task-slot .${CLASS},.${CLASS}-task-slot button.${CLASS}.${CLASS}-trigger{border-width:1px;border-radius:5px;min-width:0}
 .${CLASS}-task-slot .${CLASS}-flask{width:11px;height:11px}
@@ -1094,7 +1094,7 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
     // Reset all widths before taking measurements; avoid order-dependent sizing.
     for (const slot of slots) slot.removeAttribute('data-reserved');
     const measures = slots.map(slot => {
-      const cell = slot.closest('td');
+      const cell = slot.closest('td,th');
       const badge = slot.firstElementChild;
       if (!cell || !badge || !slot.getClientRects().length) return null;
       const rect = slot.getBoundingClientRect();
@@ -1108,6 +1108,27 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
       if (!m) continue;
       m.slot.style.setProperty('--novisteps-task-space', `${m.needed}px`);
       if (m.available + 0.5 < m.needed) m.slot.dataset.reserved = 'true';
+    }
+    // Read again after width reservations: a long title may have reflowed.
+    // Center on its last visible text line, not a fixed baseline offset.
+    const centers = slots.map(slot => {
+      const target = slot.previousElementSibling;
+      if (!target || !slot.getClientRects().length) return null;
+      const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
+      let last = null;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim()) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        for (const rect of range.getClientRects()) {
+          if (rect.width > 0 && rect.height > 0) last = rect;
+        }
+      }
+      const rect = last ?? target.getBoundingClientRect();
+      return rect.top + rect.height / 2 - slot.getBoundingClientRect().top;
+    });
+    for (let i = 0; i < slots.length; i++) {
+      if (centers[i] !== null) slots[i].style.setProperty('--novisteps-text-center', `${centers[i]}px`);
     }
   }
   function scheduleTaskLayout() {
@@ -1129,16 +1150,22 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
     }
     scheduleTaskLayout();
   }
-  if (page === 'tasks') {
+  // Submission tables, score tables and task lists use the same alignment.
+  if (page && page !== 'problem') {
     window.addEventListener('resize', scheduleTaskLayout);
     document.fonts?.ready.then(scheduleTaskLayout);
+    document.fonts?.addEventListener('loadingdone', scheduleTaskLayout);
   }
 
   function render(data) {
     if (!data) return;
     mountProblemProgress(data);
     function insert(target, id, { inside = false, compact = true, headingLink = null, unresolved = false } = {}) {
-      if (!target || target.dataset.novistepsGradeAttached === 'true') return;
+      if (!target) return;
+      if (target.dataset.novistepsGradeAttached === 'true') {
+        if (target.nextElementSibling?.classList.contains(`${CLASS}-task-slot`)) scheduleTaskLayout();
+        return;
+      }
       const info = unresolved ? {grade:'PENDING',provisional:false,unlisted:true,unresolved:true} : gradeFor(data, id);
       if (!info) return;
       const element = badge(info, data.savedAt, compact, id, target.matches('h2,h3,h4,.h2,.h3,.h4'));
@@ -1153,7 +1180,7 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
         if(parent && parent.matches('li,div') && parent.querySelectorAll(':scope > a').length===1 && !parent.matches('.dropdown-menu,[role=menu]')) parent.classList.add(`${CLASS}-menu-row`);
         else target.classList.add(`${CLASS}-menu-link`);
         target.after(element);
-      } else if (page === 'tasks' && target.closest('td') && target.closest('table')) mountTaskBadge(target, element);
+      } else if (target.closest('td,th') && target.closest('table') && page !== 'problem') mountTaskBadge(target, element);
       else target.after(element);
       target.dataset.novistepsGradeAttached = 'true';
     }
