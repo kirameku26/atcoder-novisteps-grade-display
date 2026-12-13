@@ -5,7 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 <!-- Add the Greasy Fork installation badge after publication. -->
-<!-- Add current-version screenshots here: screenshots/overview1.png and screenshots/overview2.png. -->
+![Task list](./screenshots/overview1.png)
+
+![Problem page and vote menu (after voting)](./screenshots/overview2.png)
 
 A userscript that displays [AtCoder NoviSteps](https://atcoder-novisteps.vercel.app/) grades on [AtCoder](https://atcoder.jp/).
 
@@ -28,11 +30,13 @@ A userscript that displays [AtCoder NoviSteps](https://atcoder-novisteps.vercel.
 
 Open [AtCoder settings](https://atcoder.jp/settings) and find `atcoder-novisteps-grade-display` to configure provisional grades, relative evaluations, ±0, voting, and progress. Changes are saved automatically.
 
+![Settings](./screenshots/settings.png)
+
 ### Spoiler protection
 
 Enable spoiler protection to hide grades until you click **Show NoviSteps Grade**. Grades are hidden before a contest ends regardless of this setting (except permanent contests).
 
-<!-- Add screenshots/settings.png and screenshots/spoiler.png here when available. -->
+![Spoiler protection reveal button](./screenshots/spoiler.png)
 
 ## Note
 

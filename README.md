@@ -5,7 +5,9 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
 
 <!-- Add the Greasy Fork installation badge after publication. -->
-<!-- Add current-version screenshots here: screenshots/overview1.png and screenshots/overview2.png. -->
+![問題一覧](./screenshots/overview1.png)
+
+![問題ページ・投票メニュー（投票済み）](./screenshots/overview2.png)
 
 [AtCoder](https://atcoder.jp/) のページに [AtCoder NoviSteps](https://atcoder-novisteps.vercel.app/) のグレードを表示するユーザースクリプトです。
 
@@ -28,11 +30,13 @@
 
 [基本設定 - AtCoder](https://atcoder.jp/settings) の `atcoder-novisteps-grade-display` から、暫定グレード・相対評価・±0・投票・挑戦状況の表示を設定できます。変更は自動保存されます。
 
+![設定画面](./screenshots/settings.png)
+
 ### ネタバレ防止機能
 
 ネタバレ防止をONにすると、ページ上部の **Show NoviSteps Grade** ボタンを押すまでグレードが表示されません。コンテスト終了前は設定にかかわらず表示しません（常設コンテストを除く）。
 
-<!-- Add screenshots/settings.png and screenshots/spoiler.png here when available. -->
+![ネタバレ防止の表示ボタン](./screenshots/spoiler.png)
 
 ## Note
 
