@@ -256,6 +256,13 @@
 /* Use normal flow unless the measured empty space can safely hold a badge. */
 .${CLASS}-task-slot{display:inline-block;position:relative;vertical-align:middle;white-space:nowrap;margin:0;padding:0;overflow:visible;line-height:0;font-size:0}
 .${CLASS}-task-slot>.${WRAP}{position:static;display:inline-flex;vertical-align:middle;margin:0 5px 0 4px;gap:2px;white-space:nowrap}
+/* Only wrap a link when a zero-width overlay cannot fit. In probe mode the
+   wrapper contributes no box; in flow mode the title and grade are one unit. */
+.${CLASS}-task-pair{display:contents}
+.${CLASS}-task-pair[data-layout="flow"]{display:inline-flex;align-items:center;vertical-align:middle;max-width:100%;min-width:0;white-space:normal}
+.${CLASS}-task-pair[data-layout="flow"]>a{flex:0 1 auto;min-width:0;max-width:100%;white-space:normal;overflow-wrap:anywhere}
+.${CLASS}-task-pair[data-layout="flow"]>.${CLASS}-task-slot{flex:0 0 auto}
+
 .${CLASS}-task-slot[data-layout="probe"],.${CLASS}-task-slot[data-layout="overlay"]{vertical-align:baseline;width:0;height:0}
 .${CLASS}-task-slot:is([data-layout="probe"],[data-layout="overlay"])>.${WRAP}{position:absolute;left:4px;top:var(--novisteps-text-center,-7px);transform:translateY(-50%);margin:0}
 .${CLASS}-task-slot[data-layout="probe"]>.${WRAP}{visibility:hidden}
@@ -1092,6 +1099,19 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
   const tableBadgeTargets = new WeakMap();
   const tableBadgeSlots = new WeakMap();
   const SLOT = `${CLASS}-task-slot`;
+  const PAIR = `${CLASS}-task-pair`;
+  function setTaskLayout(slot, mode) {
+    const target = tableBadgeTargets.get(slot);
+    let pair = slot.parentElement?.classList.contains(PAIR) ? slot.parentElement : null;
+    if (mode === 'flow' && !pair && target?.parentNode === slot.parentNode) {
+      pair = document.createElement('span');
+      pair.className = PAIR;
+      target.before(pair);
+      pair.append(target, slot);
+    }
+    if (pair) pair.dataset.layout = mode;
+    slot.dataset.layout = mode;
+  }
   function lastTaskTextRect(target) {
     const walker = document.createTreeWalker(target, NodeFilter.SHOW_TEXT);
     let last = null;
@@ -1146,23 +1166,23 @@ button.${CLASS}{display:inline-block;box-sizing:border-box;min-width:28px;border
     });
     // Measure with no badge width first, then move unsafe slots into flow.
     // Flow fallbacks can reflow other cells, so verify the remaining overlays.
-    for (const slot of slots) slot.dataset.layout = 'probe';
+    for (const slot of slots) setTaskLayout(slot, 'probe');
     let remaining = slots;
     for (let pass = 0; pass < 4 && remaining.length; pass++) {
       const positions = remaining.map(slot => ({slot, center:overlayPosition(slot)}));
       const unsafe = positions.filter(p => p.center === null);
-      for (const p of unsafe) p.slot.dataset.layout = 'flow';
+      for (const p of unsafe) setTaskLayout(p.slot, 'flow');
       remaining = positions.filter(p => p.center !== null).map(p => p.slot);
       if (!unsafe.length) {
         for (const p of positions) {
           p.slot.style.setProperty('--novisteps-text-center', `${p.center}px`);
-          p.slot.dataset.layout = 'overlay';
+          setTaskLayout(p.slot, 'overlay');
         }
         return;
       }
     }
-    // Prefer a normal line break over overlapping the problem title.
-    for (const slot of remaining) slot.dataset.layout = 'flow';
+    // Keep the problem title and grade together even when the cell is narrow.
+    for (const slot of remaining) setTaskLayout(slot, 'flow');
   }
   function scheduleTaskLayout() {
     if (!taskLayoutFrame) taskLayoutFrame = requestAnimationFrame(layoutTaskBadges);
